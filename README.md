@@ -103,3 +103,30 @@ linked to the entities it touched, then ask what the agent has done about `ledge
 - [GraphRAG Field Guide: RAG patterns](https://neo4j.com/blog/developer/graphrag-field-guide-rag-patterns/) (Neo4j)
 - [Using knowledge graphs to build GraphRAG applications with Amazon Bedrock and Amazon Neptune](https://aws.amazon.com/blogs/database/using-knowledge-graphs-to-build-graphrag-applications-with-amazon-bedrock-and-amazon-neptune/) (AWS)
 - [Enterprise Knowledge Graph walkthrough](https://cloud.google.com/blog/products/ai-machine-learning/enterprise-knowledge-graph-walkthrough) (Google Cloud)
+
+## Instructor notes (solutions repo only)
+
+This repo is the student repo plus `solutions/` and `demos/`. Keep it private.
+
+**Reference runs**
+
+| What | Command |
+| --- | --- |
+| Opening experiment | `python -m exercise1.compare --vector-only --question q3` |
+| Exercise 1 | `python -m exercise1.compare --solution` |
+| Exercise 1 stretch (global question) | `python -m solutions.exercise1.communities` |
+| Exercise 2 Part A | `python -m solutions.exercise2.planner` (`--request 2`, `--request 3`) |
+| Exercise 2 Part B | `python -m solutions.exercise2.tool_graph_agent` and `--all-tools` |
+| Exercise 2 stretch (graph memory) | `python -m solutions.exercise2.memory` |
+| Block 1 demo | `python -m demos.block1_extraction_demo`, then `--resolve`, then `--resolve --draw` (needs matplotlib) |
+
+**What to expect**
+
+- Exercise 1: both retrievers handle q1 and q2; graph retrieval wins q3 and q4; q5 (global) needs
+  community summaries. With TF-IDF embeddings, vector RAG's top 3 documents for q3, q4 and q5 miss
+  most of the needed facts.
+- q3 is answerable in 2 hops (auth-service, its dependents, their owners). Teams affected
+  *transitively* need 3+ hops: a good prompt for the `--hops` discussion.
+- Block 1 demo: three names for the auth service become three nodes; `--resolve` merges them into one.
+- Cost: one full extraction is 18 short LLM calls; a full compare run is 10 more. Run everything once
+  with your provider before class.
