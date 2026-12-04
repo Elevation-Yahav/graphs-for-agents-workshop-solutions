@@ -1,10 +1,15 @@
 """Thin, provider-agnostic LLM helpers shared by every exercise.
 
 Configuration (environment variables):
-  ANTHROPIC_API_KEY or OPENAI_API_KEY   picks the provider automatically
-  LLM_PROVIDER    force "anthropic", "openai" or "mock"
+  GEMINI_API_KEY, ANTHROPIC_API_KEY or OPENAI_API_KEY   picks the provider automatically
+  LLM_PROVIDER    force "gemini", "anthropic", "openai" or "mock"
   LLM_MODEL       override the default model for the provider
-  EMBEDDINGS      "openai" or "tfidf" (default: openai if OPENAI_API_KEY is set, else tfidf)
+  EMBEDDINGS      "tfidf" (default), "openai" or "gemini"
+                  (default is openai when only an OpenAI key is set)
+
+Gemini (free keys from Google AI Studio) goes through Google's OpenAI-compatible endpoint, so it
+uses the openai package. Free tiers have low per-minute limits: chat() waits and retries on
+rate-limit errors instead of failing.
 
 Nothing here is the point of the workshop. Students call chat(), chat_json() and Embedder.
 """
@@ -14,17 +19,23 @@ import json
 import math
 import os
 import re
+import time
 from collections import Counter
 from typing import Callable
 
 import numpy as np
 
-DEFAULT_MODELS = {"anthropic": "claude-haiku-5-5", "openai": "gpt-4.1-mini"}
+GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+DEFAULT_MODELS = {"gemini": "gemini-3.8-flash", "anthropic": "claude-haiku-5-5", "openai": "gpt-4.1-mini"}
+EMBEDDING_MODELS = {"openai": "text-embedding-3-small", "gemini": "gemini-embedding-2-preview"}
+MAX_RETRIES = 6
 
 
 def _detect_provider() -> str | None:
     if os.getenv("LLM_PROVIDER"):
         return os.getenv("LLM_PROVIDER")
+    if os.getenv("GEMINI_API_KEY"):
+        return "gemini"
     if os.getenv("ANTHROPIC_API_KEY"):
         return "anthropic"
     if os.getenv("OPENAI_API_KEY"):
@@ -36,7 +47,7 @@ PROVIDER = _detect_provider()
 MODEL = os.getenv("LLM_MODEL") or DEFAULT_MODELS.get(PROVIDER or "", "")
 
 # Running totals, so exercises can report cost. Providers report real token counts.
-USAGE = {"calls": 0, "input_tokens": 0, "output_tokens": 0}
+USAGE = {"calls": 0, "input_tokens": 0, "output_tokens": 0, "rate_limit_waits": 0}
 
 _client = None
 _mock_handler: Callable[[str, str | None], str] | None = None
@@ -54,6 +65,14 @@ def approx_tokens(text: str) -> int:
     return max(1, len(text) // 4)
 
 
+def _openai_client(provider: str):
+    import openai
+
+    if provider == "gemini":
+        return openai.OpenAI(api_key=os.environ["GEMINI_API_KEY"], base_url=GEMINI_BASE_URL)
+    return openai.OpenAI()
+
+
 def _get_client():
     global _client
     if _client is None:
@@ -61,15 +80,33 @@ def _get_client():
             import anthropic
 
             _client = anthropic.Anthropic()
-        elif PROVIDER == "openai":
-            import openai
-
-            _client = openai.OpenAI()
+        elif PROVIDER in ("openai", "gemini"):
+            _client = _openai_client(PROVIDER)
         else:
             raise RuntimeError(
-                "No LLM provider configured. Set ANTHROPIC_API_KEY or OPENAI_API_KEY (see README)."
+                "No LLM provider configured. Set GEMINI_API_KEY (free from Google AI Studio), "
+                "ANTHROPIC_API_KEY or OPENAI_API_KEY (see README)."
             )
     return _client
+
+
+def _is_retryable(err: Exception) -> bool:
+    status = getattr(err, "status_code", None) or getattr(getattr(err, "response", None), "status_code", None)
+    return status in (429, 500, 503) or type(err).__name__ in ("RateLimitError", "InternalServerError", "APIConnectionError")
+
+
+def _with_retries(call):
+    """Run call(); on rate limits or overload, wait (5, 10, 20, 40, 60, 60 s) and try again."""
+    for attempt in range(MAX_RETRIES + 1):
+        try:
+            return call()
+        except Exception as err:  # noqa: BLE001 - provider SDKs raise their own error types
+            if attempt == MAX_RETRIES or not _is_retryable(err):
+                raise
+            wait = min(60, 5 * 2**attempt)
+            USAGE["rate_limit_waits"] += 1
+            print(f"  (rate limited or busy, waiting {wait}s: {type(err).__name__})", flush=True)
+            time.sleep(wait)
 
 
 def chat(prompt: str, system: str | None = None, max_tokens: int = 1500) -> str:
@@ -88,15 +125,21 @@ def chat(prompt: str, system: str | None = None, max_tokens: int = 1500) -> str:
         kwargs = {"model": MODEL, "max_tokens": max_tokens, "messages": [{"role": "user", "content": prompt}]}
         if system:
             kwargs["system"] = system
-        resp = client.messages.create(**kwargs)
+        resp = _with_retries(lambda: client.messages.create(**kwargs))
         USAGE["input_tokens"] += resp.usage.input_tokens
         USAGE["output_tokens"] += resp.usage.output_tokens
         return "".join(block.text for block in resp.content if getattr(block, "type", "") == "text")
 
     messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
-    resp = client.chat.completions.create(model=MODEL, messages=messages, max_completion_tokens=max_tokens)
-    USAGE["input_tokens"] += resp.usage.prompt_tokens
-    USAGE["output_tokens"] += resp.usage.completion_tokens
+    if PROVIDER == "gemini":
+        # Gemini 3 models always think; keep it low. No output cap: thinking tokens count against it.
+        kwargs = {"model": MODEL, "messages": messages, "reasoning_effort": "low"}
+    else:
+        kwargs = {"model": MODEL, "messages": messages, "max_completion_tokens": max_tokens}
+    resp = _with_retries(lambda: client.chat.completions.create(**kwargs))
+    if resp.usage:
+        USAGE["input_tokens"] += resp.usage.prompt_tokens or 0
+        USAGE["output_tokens"] += resp.usage.completion_tokens or 0
     return resp.choices[0].message.content or ""
 
 
@@ -140,12 +183,13 @@ def _tokens(text: str) -> list[str]:
 class Embedder:
     """Embeds texts as unit vectors. Call fit() on the corpus once, then embed() anything.
 
-    Backends: OpenAI embeddings when an OpenAI key is present, otherwise a local TF-IDF model
-    (no key, no download). TF-IDF is weaker but fine for this corpus and keeps setup trivial.
+    Backends: a local TF-IDF model (default: no key, no download, no rate limits; fine for this
+    corpus), OpenAI embeddings (default when only an OpenAI key is set), or Gemini embeddings
+    (EMBEDDINGS=gemini; override the model with EMBEDDING_MODEL).
     """
 
     def __init__(self, backend: str | None = None):
-        default = "openai" if os.getenv("OPENAI_API_KEY") else "tfidf"
+        default = "openai" if PROVIDER == "openai" else "tfidf"
         self.backend = backend or os.getenv("EMBEDDINGS") or default
         self.vocab: dict[str, int] = {}
         self.idf: np.ndarray | None = None
@@ -160,10 +204,10 @@ class Embedder:
         return self
 
     def embed(self, texts: list[str]) -> np.ndarray:
-        if self.backend == "openai":
-            import openai
-
-            resp = openai.OpenAI().embeddings.create(model="text-embedding-3-small", input=texts)
+        if self.backend in ("openai", "gemini"):
+            client = _openai_client(self.backend)
+            model = os.getenv("EMBEDDING_MODEL") or EMBEDDING_MODELS[self.backend]
+            resp = _with_retries(lambda: client.embeddings.create(model=model, input=texts))
             vecs = np.array([d.embedding for d in resp.data])
         else:
             if self.idf is None:

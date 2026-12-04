@@ -1,8 +1,8 @@
 networkx>=3.2
 numpy>=1.26
 pyyaml>=6.0
-# Install the SDK for the provider you use (one is enough):
-anthropic>=0.40
+# LLM SDKs. openai is also used for Gemini (Google's OpenAI-compatible endpoint):
 openai>=1.50
-# Optional, only for drawing the graph in demos/block1_extraction_demo.py:
+anthropic>=0.40
+# Optional, only for drawing the graph in the Block 1 demo:
 # matplotlib>=3.8

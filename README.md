@@ -15,26 +15,33 @@ Everything runs locally with Python and `networkx`. No graph database needed.
 
 Do this before the lecture, so class time goes to building.
 
+1. Get a free Gemini API key: sign in to [Google AI Studio](https://aistudio.google.com) and create an API key.
+2. Run:
+
 ```bash
 git clone https://github.com/Elevation-Yahav/graphs-for-agents-workshop.git
 cd graphs-for-agents-workshop
 python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-export ANTHROPIC_API_KEY=...    # or: export OPENAI_API_KEY=...   (Windows: set ...)
+export GEMINI_API_KEY=...       # Windows (cmd): set GEMINI_API_KEY=...
 python check_setup.py
 ```
 
 `check_setup.py` should end with "All set." Run every command from the repo root, as a module
 (`python -m exercise1.compare`).
 
+The free tier has low per-minute limits. When you hit one, the code prints
+"rate limited, waiting..." and retries by itself: let it run. The free tier may use your prompts
+to improve Google's products, which is fine here: the workshop data is fictional.
+
 Optional reading: the paper's Introduction and Section V (memory).
 
 | Variable | Purpose |
 | --- | --- |
-| `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | Picks the provider. One is enough. |
-| `LLM_MODEL` | Overrides the default model (`claude-haiku-5-5` / `gpt-4.1-mini`). |
-| `LLM_PROVIDER` | Forces `anthropic` or `openai` when both keys are set. |
-| `EMBEDDINGS` | `openai` or `tfidf`. Default: OpenAI embeddings if an OpenAI key is set, otherwise a local TF-IDF model. |
+| `GEMINI_API_KEY` | Free key from Google AI Studio. Anthropic (`ANTHROPIC_API_KEY`) and OpenAI (`OPENAI_API_KEY`) keys work too. One is enough. |
+| `LLM_MODEL` | Overrides the default model (`gemini-3.8-flash`; `claude-haiku-5-5` / `gpt-4.1-mini` for the others). |
+| `LLM_PROVIDER` | Forces `gemini`, `anthropic` or `openai` when several keys are set. |
+| `EMBEDDINGS` | `tfidf` (default, local, no key), `gemini` or `openai`. |
 
 ## Layout
 

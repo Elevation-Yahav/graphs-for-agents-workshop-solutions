@@ -34,7 +34,7 @@ check("questions", lambda: f"{len(load_questions())} questions")
 
 def provider():
     if not llm.PROVIDER:
-        raise RuntimeError("set ANTHROPIC_API_KEY or OPENAI_API_KEY")
+        raise RuntimeError("set GEMINI_API_KEY (free from Google AI Studio), ANTHROPIC_API_KEY or OPENAI_API_KEY")
     return f"{llm.PROVIDER} / {llm.MODEL}"
 
 
