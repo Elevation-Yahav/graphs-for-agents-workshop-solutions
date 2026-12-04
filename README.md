@@ -39,7 +39,7 @@ Optional reading: the paper's Introduction and Section V (memory).
 | Variable | Purpose |
 | --- | --- |
 | `GEMINI_API_KEY` | Free key from Google AI Studio. Anthropic (`ANTHROPIC_API_KEY`) and OpenAI (`OPENAI_API_KEY`) keys work too. One is enough. |
-| `LLM_MODEL` | Overrides the default model (`gemini-3.8-flash`; `claude-haiku-5-5` / `gpt-4.1-mini` for the others). |
+| `LLM_MODEL` | Overrides the default model: `gemma-4-31b-it` on a Gemini key (try `gemini-3.8-flash` if you prefer Gemini), `claude-haiku-5-5` or `gpt-4.1-mini` for the others. |
 | `LLM_PROVIDER` | Forces `gemini`, `anthropic` or `openai` when several keys are set. |
 | `EMBEDDINGS` | `tfidf` (default, local, no key), `gemini` or `openai`. |
 

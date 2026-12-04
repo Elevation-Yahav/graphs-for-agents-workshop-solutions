@@ -7,8 +7,8 @@ Configuration (environment variables):
   EMBEDDINGS      "tfidf" (default), "openai" or "gemini"
                   (default is openai when only an OpenAI key is set)
 
-Gemini (free keys from Google AI Studio) goes through Google's OpenAI-compatible endpoint, so it
-uses the openai package. Free tiers have low per-minute limits: chat() waits and retries on
+Free keys from Google AI Studio go through Google's OpenAI-compatible endpoint (the openai
+package). The default model there is Gemma 4 31B; set LLM_MODEL=gemini-3.8-flash for Gemini. Free tiers have low per-minute limits: chat() waits and retries on
 rate-limit errors instead of failing.
 
 Nothing here is the point of the workshop. Students call chat(), chat_json() and Embedder.
@@ -26,7 +26,7 @@ from typing import Callable
 import numpy as np
 
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
-DEFAULT_MODELS = {"gemini": "gemini-3.8-flash", "anthropic": "claude-haiku-5-5", "openai": "gpt-4.1-mini"}
+DEFAULT_MODELS = {"gemini": "gemma-4-31b-it", "anthropic": "claude-haiku-5-5", "openai": "gpt-4.1-mini"}
 EMBEDDING_MODELS = {"openai": "text-embedding-3-small", "gemini": "gemini-embedding-2-preview"}
 MAX_RETRIES = 6
 
@@ -132,8 +132,11 @@ def chat(prompt: str, system: str | None = None, max_tokens: int = 1500) -> str:
 
     messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
     if PROVIDER == "gemini":
-        # Gemini 3 models always think; keep it low. No output cap: thinking tokens count against it.
-        kwargs = {"model": MODEL, "messages": messages, "reasoning_effort": "low"}
+        # No output cap: thinking tokens count against it. Gemini models always think, so keep it low.
+        # Gemma models only switch thinking on or off, so they get no reasoning_effort.
+        kwargs = {"model": MODEL, "messages": messages}
+        if MODEL.startswith("gemini"):
+            kwargs["reasoning_effort"] = "low"
     else:
         kwargs = {"model": MODEL, "messages": messages, "max_completion_tokens": max_tokens}
     resp = _with_retries(lambda: client.chat.completions.create(**kwargs))
