@@ -5,7 +5,7 @@ Uses the graph from Exercise 1 (solutions/exercise1/graph_rag.py, cached extract
 Setup (once, before class):
   pip install neo4j
   A free Neo4j Aura instance (console.neo4j.io), or Docker:
-    docker run -p 7474:7474 -p 7687:7687 -e NEO4J_AUTH=neo4j/workshop123 neo4j:5
+    docker run -p 7474:7474 -p 7687:7687 -e NEO4J_AUTH=neo4j/workshop123 neo4j:latest
   export NEO4J_URI=neo4j+s://<id>.databases.neo4j.io     # Docker: bolt://localhost:7687
   export NEO4J_USERNAME=neo4j NEO4J_PASSWORD=...
 
@@ -70,7 +70,13 @@ VECTOR_INDEX = """CREATE VECTOR INDEX service_embedding IF NOT EXISTS
 FOR (s:Service) ON s.embedding
 OPTIONS {{indexConfig: {{`vector.dimensions`: {dims}, `vector.similarity_function`: 'cosine'}}}}"""
 
-VECTOR_QUERY = """CALL db.index.vector.queryNodes('service_embedding', 3, $question_vec)
+# Neo4j 2026.01+ (Aura today): the SEARCH clause. Older servers: the procedure, deprecated in 2026.04.
+VECTOR_QUERY = """CYPHER 25
+MATCH (s:Service)
+  SEARCH s IN (VECTOR INDEX service_embedding FOR $question_vec LIMIT 3) SCORE AS score
+RETURN s.name AS service, round(score, 3) AS score"""
+
+VECTOR_QUERY_OLD = """CALL db.index.vector.queryNodes('service_embedding', 3, $question_vec)
 YIELD node, score
 RETURN node.name AS service, round(score, 3) AS score"""
 
@@ -163,6 +169,7 @@ def main() -> None:
         return
 
     from neo4j import GraphDatabase
+    from neo4j.exceptions import ClientError
 
     uri = os.environ["NEO4J_URI"]
     auth = (os.getenv("NEO4J_USERNAME", "neo4j"), os.environ["NEO4J_PASSWORD"])
@@ -194,7 +201,11 @@ def main() -> None:
         if not any(question_vec):
             raise SystemExit(f"No known words in {VECTOR_QUESTION!r}; edit VECTOR_QUESTION.")
         print(f"\nVector index ({dims} dims) - entry nodes for: {VECTOR_QUESTION}")
-        for r in session.run(VECTOR_QUERY, question_vec=question_vec):
+        try:
+            rows = list(session.run(VECTOR_QUERY, question_vec=question_vec))
+        except ClientError:  # server older than 2026.01: no SEARCH clause yet
+            rows = list(session.run(VECTOR_QUERY_OLD, question_vec=question_vec))
+        for r in rows:
             print(f"  {r['service']}  {r['score']}")
         print("\nPROFILE")
         for title, q in PROFILES:

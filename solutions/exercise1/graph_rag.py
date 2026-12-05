@@ -86,6 +86,58 @@ def extract(docs: list[dict], refresh: bool = False) -> list[dict]:
     return triples
 
 
+RESOLVE_CAUSES_PROMPT = """These cause labels were extracted from separate incident reports, one report at a time,
+so the same root cause may have been named in different words. Each label is followed by the
+report text it came from.
+
+{causes}
+
+Group the labels that describe the same root cause (the same kind of failure, whatever component it
+hit). Give every group one short generic name of 2-4 words, lowercase. Labels with a cause of their
+own keep a group of their own.
+
+Return JSON only, mapping every label above to its group name:
+{{"groups": {{"<label>": "<group name>"}}}}"""
+
+
+def _cause_context(doc_text: str) -> str:
+    """The report's "Cause:" line if it has one, else its opening."""
+    for line in doc_text.splitlines():
+        if line.lower().startswith("cause:"):
+            return line.strip()
+    return " ".join(doc_text.split())[:400]
+
+
+def resolve_causes(triples: list[dict], docs: list[dict], refresh: bool = False) -> list[dict]:
+    """Entity resolution for causes: one LLM call sees every cause label at once and merges synonyms.
+
+    Extraction reads one document at a time, so it can name the same root cause two ways ("expired
+    certificate" vs "expired tls certificate"). Rules can't catch every variant; this pass can,
+    because it sees all the labels together. The mapping is cached like the extraction.
+    """
+    labels = sorted({t["object"] for t in triples if t["relation"] == "CAUSED_BY"})
+    if len(labels) < 2:
+        return triples
+    path = cache_path(f"cause-groups-{llm.PROVIDER}.json")
+    groups = json.loads(path.read_text()) if path.exists() and not refresh else {}
+    if set(groups) != set(labels):
+        text = {d["id"]: d["text"] for d in docs}
+        sources = {t["object"]: t["source"] for t in triples if t["relation"] == "CAUSED_BY"}
+        listing = "\n".join(f'- "{label}": {_cause_context(text[sources[label]])}' for label in labels)
+        try:
+            reply = llm.chat_json(RESOLVE_CAUSES_PROMPT.format(causes=listing))
+            groups = reply.get("groups", {}) if isinstance(reply, dict) else {}
+        except ValueError:  # unparseable reply: keep the labels as extracted
+            groups = {}
+        groups = {label: str(groups.get(label) or label).strip().lower() for label in labels}
+        path.write_text(json.dumps(groups, indent=1))
+    merged = {k: v for k, v in groups.items() if k != v}
+    if merged:
+        print("Merged causes: " + "; ".join(f"{k} -> {v}" for k, v in merged.items()), flush=True)
+    return [{**t, "object": groups.get(t["object"], t["object"])} if t["relation"] == "CAUSED_BY" else t
+            for t in triples]
+
+
 # ---------------------------------------------------------------- step 2: load and resolve
 
 SERVICE_ALIASES = {
@@ -177,7 +229,7 @@ class GraphRAG:
     def __init__(self, docs: list[dict], hops: int = 2, max_edges_per_node: int = 15, max_source_docs: int = 4,
                  refresh: bool = False):
         self.docs = {d["id"]: d["text"] for d in docs}
-        self.graph, self.stats = build_graph(extract(docs, refresh))
+        self.graph, self.stats = build_graph(resolve_causes(extract(docs, refresh), docs, refresh))
         self.hops, self.max_edges, self.max_source_docs = hops, max_edges_per_node, max_source_docs
         # Fallback for questions that name no entity: embed a short description of each node.
         self.node_ids = list(self.graph.nodes)
