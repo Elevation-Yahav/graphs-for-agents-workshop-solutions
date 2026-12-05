@@ -126,6 +126,7 @@ This repo is the student repo plus `solutions/` and `demos/`. Keep it private.
 | Exercise 2 Part B | `python -m solutions.exercise2.tool_graph_agent` and `--all-tools` |
 | Exercise 2 stretch (graph memory) | `python -m solutions.exercise2.memory` |
 | Block 1 demo | `python -m demos.block1_extraction_demo`, then `--resolve`, then `--resolve --draw` (needs matplotlib) |
+| Part 2 Neo4j demo | `pip install neo4j`, set `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD` (free Aura instance or Docker), then `python -m demos.neo4j_demo`. No database: `--print` shows the Cypher |
 
 **What to expect**
 
