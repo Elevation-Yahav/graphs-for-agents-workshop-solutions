@@ -10,7 +10,8 @@ Setup (once, before class):
   export NEO4J_USERNAME=neo4j NEO4J_PASSWORD=...
 
 Run:
-  python -m demos.neo4j_demo            # constraints, load twice (MERGE), validate, query
+  python -m demos.neo4j_demo            # constraints, load twice (MERGE), validate, query,
+                                        # then a vector index and a PROFILE comparison
   python -m demos.neo4j_demo --print    # print the Cypher only, no database needed
   python -m demos.neo4j_demo --reset    # delete everything first (demo database only)
 """
@@ -56,6 +57,60 @@ RETURN c.name AS cause, count(i) AS incidents ORDER BY incidents DESC, cause""")
 ]
 
 
+# ---------------------------------------------------------------- indexes
+# The uniqueness constraints above already created a range index on every label's name.
+# Here: a vector index on Service embeddings (how GraphRAG finds entry nodes), and PROFILE to see
+# whether a lookup uses an index.
+
+SET_EMBEDDINGS = """UNWIND $rows AS row
+MATCH (s:Service {name: row.name})
+SET s.embedding = row.vec"""
+
+VECTOR_INDEX = """CREATE VECTOR INDEX service_embedding IF NOT EXISTS
+FOR (s:Service) ON s.embedding
+OPTIONS {{indexConfig: {{`vector.dimensions`: {dims}, `vector.similarity_function`: 'cosine'}}}}"""
+
+VECTOR_QUERY = """CALL db.index.vector.queryNodes('service_embedding', 3, $question_vec)
+YIELD node, score
+RETURN node.name AS service, round(score, 3) AS score"""
+
+VECTOR_QUESTION = "Which service does the Identity team own?"
+
+PROFILES = [
+    ("Indexed: equality on name uses the range index from the constraint",
+     "PROFILE MATCH (s:Service) WHERE s.name = 'auth-service' RETURN s.name"),
+    ("Not indexed: a function on the property hides it from the index",
+     "PROFILE MATCH (s:Service) WHERE toLower(s.name) = 'auth-service' RETURN s.name"),
+]
+
+
+def service_embeddings(rag):
+    """One vector per Service, from its facts in both directions, with GraphRAG's embedder.
+
+    Every relationship touching the service counts, so auth-service is described by the services
+    that depend on it and the team that owns it, not only by its own outgoing edges.
+    """
+    rows = []
+    for n, data in rag.graph.nodes(data=True):
+        if data["type"] != "Service":
+            continue
+        facts = [f"{u} {d['relation']} {v}" for u, v, d in rag.graph.in_edges(n, data=True)]
+        facts += [f"{u} {d['relation']} {v}" for u, v, d in rag.graph.out_edges(n, data=True)]
+        vec = rag.embedder.embed([f"Service {n}: " + "; ".join(facts)])[0]
+        if vec.any():  # a zero vector has no direction, and the cosine index rejects it
+            rows.append({"name": n, "vec": [float(x) for x in vec]})
+    dims = len(rows[0]["vec"]) if rows else 0
+    return rows, dims
+
+
+def operators(plan_node) -> list[str]:
+    """Flatten a PROFILE plan tree into its operator names, leaf first."""
+    ops = [plan_node["operatorType"].split("@")[0]]
+    for child in plan_node.get("children", []):
+        ops = operators(child) + ops
+    return ops
+
+
 def plan(graph):
     """Turn the networkx graph into batched, parameterized Cypher statements."""
     statements = [(CONSTRAINT.format(key=f"{label.lower()}_name", label=label), {}) for label in ENTITY_TYPES]
@@ -88,8 +143,10 @@ def main() -> None:
     parser.add_argument("--reset", action="store_true", help="delete all nodes first (demo database only)")
     args = parser.parse_args()
 
-    graph = GraphRAG(load_corpus()).graph
+    rag = GraphRAG(load_corpus())
+    graph = rag.graph
     statements = plan(graph)
+    emb_rows, dims = service_embeddings(rag)
 
     if args.print:
         for q, params in statements:
@@ -97,6 +154,11 @@ def main() -> None:
             print(q + (f"\n// params: {sizes}" if params else "") + "\n")
         print("// validation\n" + "\n".join([COUNT_LABELS, COUNT_RELS, ORPHANS, UNKNOWN_TYPES]) + "\n")
         for title, q in QUERIES:
+            print(f"// {title}\n{q}\n")
+        print(f"// indexes: embeddings for {len(emb_rows)} services, {dims} dimensions")
+        print(SET_EMBEDDINGS + "\n\n" + VECTOR_INDEX.format(dims=dims) + "\n\nCALL db.awaitIndexes()\n")
+        print(f"// entry nodes for: {VECTOR_QUESTION}\n{VECTOR_QUERY}\n")
+        for title, q in PROFILES:
             print(f"// {title}\n{q}\n")
         return
 
@@ -107,6 +169,7 @@ def main() -> None:
     with GraphDatabase.driver(uri, auth=auth) as driver, driver.session() as session:
         if args.reset:
             session.run("MATCH (n) DETACH DELETE n")
+            session.run("DROP INDEX service_embedding IF EXISTS")  # its size follows the extraction
         for q, params in statements[: len(ENTITY_TYPES)]:
             session.run(q, params)
         print(f"Constraints: {len(ENTITY_TYPES)} (one per label)")
@@ -122,6 +185,21 @@ def main() -> None:
             print(title)
             for row in rows:
                 print("  " + ", ".join(f"{k}: {v}" for k, v in row.items()))
+
+        # Indexes: vector search for entry nodes, then PROFILE an indexed vs. unindexed lookup.
+        session.run(SET_EMBEDDINGS, rows=emb_rows)
+        session.run(VECTOR_INDEX.format(dims=dims))
+        session.run("CALL db.awaitIndexes()")
+        question_vec = [float(x) for x in rag.embedder.embed([VECTOR_QUESTION])[0]]
+        if not any(question_vec):
+            raise SystemExit(f"No known words in {VECTOR_QUESTION!r}; edit VECTOR_QUESTION.")
+        print(f"\nVector index ({dims} dims) - entry nodes for: {VECTOR_QUESTION}")
+        for r in session.run(VECTOR_QUERY, question_vec=question_vec):
+            print(f"  {r['service']}  {r['score']}")
+        print("\nPROFILE")
+        for title, q in PROFILES:
+            summary = session.run(q).consume()
+            print(f"  {title}\n    {' -> '.join(operators(summary.profile))}")
         print("\nNext: open Neo4j Browser and run the same queries to see the graph view.")
 
 
