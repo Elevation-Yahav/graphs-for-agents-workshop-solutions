@@ -131,7 +131,7 @@ def resolve_causes(triples: list[dict], docs: list[dict], refresh: bool = False)
             groups = {}
         groups = {label: str(groups.get(label) or label).strip().lower() for label in labels}
         path.write_text(json.dumps(groups, indent=1))
-    merged = {k: v for k, v in groups.items() if k != v}
+    merged = {k: v for k, v in groups.items() if k.lower() != v}  # skip case-only changes
     if merged:
         print("Merged causes: " + "; ".join(f"{k} -> {v}" for k, v in merged.items()), flush=True)
     return [{**t, "object": groups.get(t["object"], t["object"])} if t["relation"] == "CAUSED_BY" else t
