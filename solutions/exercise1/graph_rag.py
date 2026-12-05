@@ -61,18 +61,28 @@ def extract(docs: list[dict], refresh: bool = False) -> list[dict]:
     if path.exists() and not refresh:
         return json.loads(path.read_text())
 
+    # Progress is saved after every document, so an interrupted run picks up where it stopped.
+    partial_path = path.with_suffix(".partial.json")
+    done = json.loads(partial_path.read_text()) if partial_path.exists() and not refresh else {}
+    todo = [d for d in docs if d["id"] not in done]
+    if todo:
+        print(f"Extracting triples from {len(todo)} documents with {llm.MODEL or llm.PROVIDER} (one call each, cached for next time)...",
+              flush=True)
+
     relations = "\n".join(f"- {r}: {s} -> {o}" for r, (s, o) in RELATIONS.items())
-    triples = []
-    for doc in docs:
+    for i, doc in enumerate(todo, 1):
         prompt = EXTRACT_PROMPT.format(
             entity_types=", ".join(ENTITY_TYPES), relations=relations, doc_id=doc["id"], text=doc["text"]
         )
         result = llm.chat_json(prompt)
-        for t in result.get("triples", []):
-            if t.get("relation") in RELATIONS:  # enforce the schema: drop invented relations
-                triples.append({**t, "source": doc["id"]})
-        print(f"  extracted {doc['id']}")
+        done[doc["id"]] = [{**t, "source": doc["id"]} for t in result.get("triples", [])
+                           if t.get("relation") in RELATIONS]  # enforce the schema: drop invented relations
+        partial_path.write_text(json.dumps(done, indent=1))
+        print(f"  [{i}/{len(todo)}] extracted {doc['id']}", flush=True)
+
+    triples = [t for d in docs for t in done.get(d["id"], [])]
     path.write_text(json.dumps(triples, indent=1))
+    partial_path.unlink(missing_ok=True)
     return triples
 
 

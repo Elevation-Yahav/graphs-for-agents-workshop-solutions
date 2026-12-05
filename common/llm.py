@@ -69,8 +69,9 @@ def _openai_client(provider: str):
     import openai
 
     if provider == "gemini":
-        return openai.OpenAI(api_key=os.environ["GEMINI_API_KEY"], base_url=GEMINI_BASE_URL)
-    return openai.OpenAI()
+        return openai.OpenAI(api_key=os.environ["GEMINI_API_KEY"], base_url=GEMINI_BASE_URL,
+                             timeout=REQUEST_TIMEOUT, max_retries=0)
+    return openai.OpenAI(timeout=REQUEST_TIMEOUT, max_retries=0)
 
 
 def _get_client():
@@ -79,7 +80,7 @@ def _get_client():
         if PROVIDER == "anthropic":
             import anthropic
 
-            _client = anthropic.Anthropic()
+            _client = anthropic.Anthropic(timeout=REQUEST_TIMEOUT, max_retries=0)
         elif PROVIDER in ("openai", "gemini"):
             _client = _openai_client(PROVIDER)
         else:
@@ -92,7 +93,11 @@ def _get_client():
 
 def _is_retryable(err: Exception) -> bool:
     status = getattr(err, "status_code", None) or getattr(getattr(err, "response", None), "status_code", None)
-    return status in (429, 500, 503) or type(err).__name__ in ("RateLimitError", "InternalServerError", "APIConnectionError")
+    return status in (429, 500, 503) or type(err).__name__ in ("RateLimitError", "InternalServerError", "APIConnectionError", "APITimeoutError")
+
+
+# A request that gets no answer in this many seconds is abandoned and retried, instead of hanging.
+REQUEST_TIMEOUT = float(os.getenv("LLM_TIMEOUT", "90"))
 
 
 def _with_retries(call):
