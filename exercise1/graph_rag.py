@@ -21,7 +21,7 @@ import numpy as np
 from common import llm
 from common.data import cache_path, load_corpus
 
-# ---------------------------------------------------------------- step 1: extract (10 min)
+# ---------------------------------------------------------------- step 1: extract
 
 ENTITY_TYPES = ["Person", "Team", "Service", "Incident", "Cause"]
 
@@ -86,7 +86,7 @@ def extract(docs: list[dict], refresh: bool = False) -> list[dict]:
     return triples
 
 
-# ---------------------------------------------------------------- step 2: load and resolve (10 min)
+# ---------------------------------------------------------------- step 2: load and resolve
 
 
 def normalize(name: str, etype: str) -> str:
@@ -113,7 +113,7 @@ def build_graph(triples: list[dict]) -> tuple[nx.MultiDiGraph, dict]:
     raise NotImplementedError("TODO step 2b: build_graph")
 
 
-# ---------------------------------------------------------------- step 3: retrieve (15 min)
+# ---------------------------------------------------------------- step 3: retrieve
 
 
 def find_seeds(graph: nx.MultiDiGraph, question: str) -> list[str]:

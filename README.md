@@ -67,13 +67,13 @@ Look at which documents the retriever picked, and at the answer. Is anything mis
 Facts in the corpus are deliberately split across documents, and services go by several names
 ("auth-service", "the Auth service", "auth svc").
 
-1. **Extract (10 min).** Write `EXTRACT_PROMPT` in `exercise1/graph_rag.py`. Run
+1. **Extract.** Write `EXTRACT_PROMPT` in `exercise1/graph_rag.py`. Run
    `python -m exercise1.graph_rag` to see your triples. Add `--refresh` after changing the prompt
    (results are cached in `.cache/`).
-2. **Load and resolve (10 min).** Implement `normalize()` and `build_graph()`. Compare the
+2. **Load and resolve.** Implement `normalize()` and `build_graph()`. Compare the
    before/after counts in the printed stats.
-3. **Retrieve (15 min).** Implement `find_seeds()` and `neighborhood()`.
-4. **Compare (7 min).** `python -m exercise1.compare` runs all five questions through both
+3. **Retrieve.** Implement `find_seeds()` and `neighborhood()`.
+4. **Compare.** `python -m exercise1.compare` runs all five questions through both
    retrievers. Mark which answers are correct and fill in the table it prints.
    Useful flags: `--question q3`, `--show-context`, `--hops 3`.
 
@@ -89,15 +89,15 @@ Facts in the corpus are deliberately split across documents, and services go by 
 
 Read the tool docstrings in `exercise2/tools.py` first.
 
-**Part A (25 min)** in `exercise2/planner.py`:
-1. **Plan (8 min):** write `PLAN_PROMPT`.
-2. **Validate (8 min):** implement `validate()`.
-3. **Execute (9 min):** implement `execute()`.
+**Part A** in `exercise2/planner.py`:
+1. **Plan:** write `PLAN_PROMPT`.
+2. **Validate:** implement `validate()`.
+3. **Execute:** implement `execute()`.
 
 Run `python -m exercise2.planner` (or `--request 2`, `--text "..."`). A good run prints generations
 where independent steps ran together.
 
-**Part B (10 min)** in `exercise2/tool_graph_agent.py`: fill `TOOL_GRAPH` and `candidates()`, then
+**Part B** in `exercise2/tool_graph_agent.py`: fill `TOOL_GRAPH` and `candidates()`, then
 compare `python -m exercise2.tool_graph_agent` with `--all-tools` on `avg_prompt_tokens` and `invalid_choices`.
 
 **Stretch goal:** write each executed step's result back into the Exercise 1 graph as an event node

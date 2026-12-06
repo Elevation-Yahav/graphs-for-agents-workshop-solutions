@@ -1,4 +1,4 @@
-"""Block 1 live demo (5 min): text -> triples -> graph, and the duplicate-entity problem.
+"""Block 1 live demo: text -> triples -> graph, and the duplicate-entity problem.
 
   python -m demos.block1_extraction_demo            # prints triples and the graph
   python -m demos.block1_extraction_demo --draw     # also saves demo_graph.png (needs matplotlib)

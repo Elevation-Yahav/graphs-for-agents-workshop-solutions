@@ -6,7 +6,7 @@ Three TODOs: the planning prompt, validate(), execute(). Everything else is prov
   python -m exercise2.planner --request 2
   python -m exercise2.planner --text "Who owns the ledger and what was its last incident?"
 
-The tools live in exercise2/tools.py. Read their docstrings first (2 min).
+The tools live in exercise2/tools.py. Read their docstrings first.
 """
 from __future__ import annotations
 
